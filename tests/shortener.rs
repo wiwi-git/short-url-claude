@@ -437,18 +437,25 @@ async fn follow_goes_to_the_normalized_original_url() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn concurrent_shortens_make_one_short_link_per_original_url_without_skipping_numbers() {
     let db = TestDb::new().await;
-    // 서버 여러 대처럼, 작업마다 같은 데이터베이스에 자기 Shortener(자기 연결 풀)를 동시에 연다.
+    // 서버 여러 대처럼, 같은 데이터베이스에 자기 Shortener(자기 연결 풀)를 여러 개 연다.
+    // 여는 일과 로그인은 미리 차례로 해 둔다. 작업 안에서 하다가 하나가 실패해 멈추면
+    // 나머지가 Barrier에서 영원히 기다려 테스트가 끝나지 않는다.
     const TASKS: usize = 16;
+    let mut servers = Vec::new();
+    for i in 0..TASKS {
+        let own = Shortener::open("http://localhost:8080", &db.url)
+            .await
+            .unwrap();
+        let user = own.sign_in(i as i64, "동시").await.unwrap();
+        servers.push((own, user));
+    }
     let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(TASKS));
-    let tasks: Vec<_> = (0..TASKS)
-        .map(|i| {
-            let url = db.url.clone();
+    let tasks: Vec<_> = servers
+        .into_iter()
+        .enumerate()
+        .map(|(i, (own, user))| {
             let barrier = barrier.clone();
             tokio::spawn(async move {
-                let own = Shortener::open("http://localhost:8080", &url)
-                    .await
-                    .unwrap();
-                let user = own.sign_in(i as i64, "동시").await.unwrap();
                 barrier.wait().await;
                 let same = own
                     .shorten(&user, "https://example.com/same")
