@@ -71,6 +71,8 @@ pub struct ShortLinkPage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct User {
     pub id: i64,
+    /// 카카오 회원번호. Withdraw할 때 카카오 연결 끊기에 쓴다.
+    pub kakao_id: i64,
     pub nickname: String,
 }
 
@@ -253,6 +255,7 @@ mod server {
             .await?;
             Ok(User {
                 id,
+                kakao_id,
                 nickname: nickname.to_string(),
             })
         }
@@ -281,8 +284,8 @@ mod server {
 
         /// 세션 토큰의 User. 없거나 만료된 세션이면 `Ok(None)`.
         pub async fn user_for_session(&self, token: &str) -> Result<Option<User>, StorageError> {
-            let row: Option<(i64, String)> = sqlx::query_as(
-                "SELECT users.id, users.nickname FROM sessions
+            let row: Option<(i64, i64, String)> = sqlx::query_as(
+                "SELECT users.id, users.kakao_id, users.nickname FROM sessions
                  JOIN users ON users.id = sessions.user_id
                  WHERE sessions.token = $1 AND sessions.expires_at > $2",
             )
@@ -290,7 +293,11 @@ mod server {
             .bind(now_seconds())
             .fetch_optional(&self.pool)
             .await?;
-            Ok(row.map(|(id, nickname)| User { id, nickname }))
+            Ok(row.map(|(id, kakao_id, nickname)| User {
+                id,
+                kakao_id,
+                nickname,
+            }))
         }
 
         /// 세션을 닫는다(로그아웃). 없는 토큰이면 아무 일도 하지 않는다.
@@ -315,6 +322,37 @@ mod server {
                     .await?
                     .rows_affected();
             if removed > 0 {
+                sqlx::query(
+                    "DELETE FROM short_links WHERE link_number = $1
+                     AND NOT EXISTS (SELECT 1 FROM my_links WHERE link_number = $1)",
+                )
+                .bind(link_number)
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+            Ok(())
+        }
+
+        /// 카카오 회원번호의 User를 지운다(Withdraw). 세션과 My Links도 함께 지워지고,
+        /// 그 User만 담고 있던 Short Link는 Remove처럼 지운다(그 번호는 다시 쓰지 않는다).
+        /// 다른 User도 담은 Short Link는 남는다. 없는 회원번호면 아무 일도 하지 않는다.
+        pub async fn withdraw(&self, kakao_id: i64) -> Result<(), StorageError> {
+            let mut tx = begin_writing(&self.pool).await?;
+            let held: Vec<i64> = sqlx::query_scalar(
+                "SELECT my_links.link_number FROM my_links
+                 JOIN users ON users.id = my_links.user_id
+                 WHERE users.kakao_id = $1",
+            )
+            .bind(kakao_id)
+            .fetch_all(&mut *tx)
+            .await?;
+            // 세션과 My Links는 ON DELETE CASCADE로 함께 지워진다.
+            sqlx::query("DELETE FROM users WHERE kakao_id = $1")
+                .bind(kakao_id)
+                .execute(&mut *tx)
+                .await?;
+            for link_number in held {
                 sqlx::query(
                     "DELETE FROM short_links WHERE link_number = $1
                      AND NOT EXISTS (SELECT 1 FROM my_links WHERE link_number = $1)",

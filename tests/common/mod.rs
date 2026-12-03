@@ -9,7 +9,7 @@ use short_url::shortener::{Shortener, User};
 use sqlx::{Connection, SqliteConnection};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// 테스트 하나가 혼자 쓰는 빈 저장소(임시 폴더의 SQLite 파일). 버릴 때 폴더째 지운다.
 /// 테스트마다 파일이 따로라 병렬로 돌아도 Link Number가 섞이지 않는다.
@@ -86,12 +86,17 @@ pub async fn session_cookie(shortener: &Shortener, user: &User) -> String {
 
 /// 주어진 Shortener로 서버 라우터를 만든다.
 pub fn router_with(shortener: Shortener) -> Router {
+    router_with_kakao(shortener, Arc::new(FakeKakao::default()))
+}
+
+/// 주어진 Shortener와 가짜 카카오로 서버 라우터를 만든다. 카카오 연결 끊기 기록을 볼 때 쓴다.
+pub fn router_with_kakao(shortener: Shortener, kakao: Arc<FakeKakao>) -> Router {
     // dx 없이 실행하면 실행 파일 옆에 public/ 이 없어 dioxus가 패닉한다.
     // 빈 디렉터리를 정적 자산 경로로 지정한다.
     let public = std::env::temp_dir().join("short-url-test-public");
     std::fs::create_dir_all(&public).unwrap();
     std::env::set_var("DIOXUS_PUBLIC_PATH", &public);
-    short_url::build_router(shortener, Arc::new(FakeKakao))
+    short_url::build_router(shortener, kakao)
 }
 
 /// 테스트용 User(카카오 회원번호 1, 닉네임 "테스터").
@@ -101,7 +106,18 @@ pub async fn user(shortener: &Shortener) -> User {
 
 /// 카카오 서버 대신 쓰는 가짜. 인가 코드 `"{회원번호}:{닉네임}"`을 그 프로필로 바꾸고,
 /// 그 밖의 코드는 실패로 본다. 로그인 주소는 `https://kauth.test/authorize?state=...`.
-pub struct FakeKakao;
+/// 연결 끊기는 회원번호를 기록하고, `unlink_fails`면 기록한 뒤 실패를 돌려준다.
+#[derive(Default)]
+pub struct FakeKakao {
+    pub unlinked: Mutex<Vec<i64>>,
+    pub unlink_fails: bool,
+}
+
+impl FakeKakao {
+    pub fn unlinked(&self) -> Vec<i64> {
+        self.unlinked.lock().unwrap().clone()
+    }
+}
 
 pub const FAKE_LOGIN_URL: &str = "https://kauth.test/authorize";
 
@@ -118,6 +134,16 @@ impl Kakao for FakeKakao {
                 nickname: nickname.to_string(),
             })
         })
+    }
+
+    fn unlink(&self, kakao_id: i64) -> BoxFuture<'_, Result<(), String>> {
+        self.unlinked.lock().unwrap().push(kakao_id);
+        let result = if self.unlink_fails {
+            Err("가짜 카카오 연결 끊기 실패".to_string())
+        } else {
+            Ok(())
+        };
+        Box::pin(async move { result })
     }
 }
 

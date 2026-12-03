@@ -743,6 +743,7 @@ async fn session_finds_its_user_until_it_ends() {
         shortener.user_for_session(&token).await.unwrap(),
         Some(User {
             id: user.id,
+            kakao_id: 42,
             nickname: "새 이름".to_string()
         })
     );
@@ -1101,6 +1102,7 @@ async fn opening_an_old_storage_names_existing_links_once() {
     }
     let alice = User {
         id: 1,
+        kakao_id: 1,
         nickname: "앨리스".to_string(),
     };
 
@@ -1117,5 +1119,98 @@ async fn opening_an_old_storage_names_existing_links_once() {
         link_names(&again.my_links(&alice, 0).await.unwrap()),
         [Some("blog.naver.com"), None],
         "두 번째로 열 때는 지운 이름을 다시 채우지 않는다"
+    );
+}
+
+#[tokio::test]
+async fn withdrawing_ends_sessions_and_signing_in_again_starts_empty() {
+    let db = TestDb::new().await;
+    let shortener = shortener(&db).await;
+    let user = shortener.sign_in(7, "탈퇴할 사람").await.unwrap();
+    shortener
+        .shorten(&user, "https://example.com/a")
+        .await
+        .unwrap();
+    let token = shortener.start_session(&user).await.unwrap();
+
+    shortener.withdraw(7).await.unwrap();
+
+    assert_eq!(shortener.user_for_session(&token).await.unwrap(), None);
+    let again = shortener.sign_in(7, "다시 온 사람").await.unwrap();
+    assert!(shortener
+        .my_links(&again, 0)
+        .await
+        .unwrap()
+        .short_links
+        .is_empty());
+}
+
+#[tokio::test]
+async fn withdrawing_keeps_short_links_others_hold_and_deletes_the_rest() {
+    let db = TestDb::new().await;
+    let shortener = shortener(&db).await;
+    let alice = shortener.sign_in(1, "앨리스").await.unwrap();
+    let bob = shortener.sign_in(2, "밥").await.unwrap();
+    shortener
+        .shorten(&alice, "https://example.com/shared")
+        .await
+        .unwrap();
+    shortener
+        .shorten(&bob, "https://example.com/shared")
+        .await
+        .unwrap();
+    shortener
+        .shorten(&alice, "https://example.com/only-alice")
+        .await
+        .unwrap();
+
+    shortener.withdraw(1).await.unwrap();
+
+    assert_eq!(
+        shortener.follow("1").await.unwrap().as_deref(),
+        Some("https://example.com/shared")
+    );
+    assert_eq!(
+        links(&shortener.my_links(&bob, 0).await.unwrap()),
+        ["http://localhost:8080/1"]
+    );
+    assert_eq!(shortener.follow("2").await.unwrap(), None);
+    assert_eq!(
+        shortener
+            .shorten(&bob, "https://example.com/new")
+            .await
+            .unwrap(),
+        "http://localhost:8080/3",
+        "지운 번호를 다시 쓰지 않는다"
+    );
+    assert_eq!(
+        shortener.stats().await.unwrap(),
+        Stats {
+            users: 1,
+            short_links: 2
+        }
+    );
+}
+
+#[tokio::test]
+async fn withdrawing_an_unknown_or_already_withdrawn_member_does_nothing() {
+    let db = TestDb::new().await;
+    let shortener = shortener(&db).await;
+    let alice = shortener.sign_in(1, "앨리스").await.unwrap();
+    shortener
+        .shorten(&alice, "https://example.com/a")
+        .await
+        .unwrap();
+
+    shortener.withdraw(999).await.unwrap();
+    shortener.withdraw(1).await.unwrap();
+    shortener.withdraw(1).await.unwrap();
+
+    assert_eq!(
+        shortener.stats().await.unwrap(),
+        Stats {
+            users: 0,
+            short_links: 0
+        }
     );
 }

@@ -24,6 +24,7 @@ echo "== 서버 준비 확인"
 problems=$(ssh "$host" bash -s <<EOF
 command -v k3s >/dev/null || echo "K3s가 설치되어 있지 않아요."
 test -f $dir/.env || echo "$dir/.env(카카오 키)가 없어요."
+sudo grep -q '^KAKAO_ADMIN_KEY=.' $dir/.env 2>/dev/null || echo "$dir/.env에 KAKAO_ADMIN_KEY가 없어요."
 test -d $dir/data || echo "$dir/data 폴더가 없어요."
 EOF
 )

@@ -30,7 +30,7 @@ spec:
               value: https://s.duse.dev
             - name: DATABASE_URL
               value: sqlite:///data/short-url.db
-          # KAKAO_REST_API_KEY, KAKAO_CLIENT_SECRET
+          # KAKAO_REST_API_KEY, KAKAO_CLIENT_SECRET, KAKAO_ADMIN_KEY
           envFrom:
             - secretRef:
                 name: short-url-kakao

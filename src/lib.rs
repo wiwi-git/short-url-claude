@@ -177,6 +177,14 @@ a.kakao:hover { color: rgba(0, 0, 0, 0.85); text-decoration: none; filter: brigh
 }
 .account form { display: block; }
 .account .quiet { font-size: 0.85rem; padding: 6px 12px; }
+a.quiet { border-radius: 8px; font-weight: 600; }
+a.quiet:hover { color: var(--text); text-decoration: none; }
+.withdraw { text-align: left; }
+.withdraw h1 { text-align: center; }
+.withdraw ul { list-style: disc; padding-left: 20px; line-height: 1.7; }
+.withdraw li { display: list-item; padding: 0; border: 0; }
+.withdraw form { justify-content: center; margin-top: 24px; }
+.withdraw form + p { text-align: center; }
 "#;
 
 #[component]
@@ -231,6 +239,7 @@ fn ShortenScreen(nickname: String) -> Element {
     rsx! {
         header { class: "account",
             span { "{nickname}" }
+            a { class: "quiet", href: "/account/withdraw", "회원 탈퇴" }
             form { method: "post", action: "/auth/logout",
                 button { class: "quiet", r#type: "submit", "로그아웃" }
             }
@@ -682,7 +691,7 @@ impl std::fmt::Display for MissingEnv {
 #[cfg(feature = "server")]
 impl std::error::Error for MissingEnv {}
 
-/// `KAKAO_REST_API_KEY`와 `KAKAO_CLIENT_SECRET`으로 카카오 로그인을 준비한다.
+/// `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET`, `KAKAO_ADMIN_KEY`로 카카오 로그인과 연결 끊기를 준비한다.
 /// Redirect URI는 `BASE_URL` + `/auth/kakao/callback`이다. 키가 없으면 실패한다.
 #[cfg(feature = "server")]
 pub fn kakao_from_env() -> Result<kakao::KakaoApi, MissingEnv> {
@@ -699,12 +708,13 @@ pub fn kakao_from_env() -> Result<kakao::KakaoApi, MissingEnv> {
     Ok(kakao::KakaoApi::new(
         var("KAKAO_REST_API_KEY")?,
         var("KAKAO_CLIENT_SECRET")?,
+        var("KAKAO_ADMIN_KEY")?,
         redirect_uri,
     ))
 }
 
 /// 서버 라우터. `/`는 첫 화면(SSR, 로그인 상태에 따라 로그인 화면 또는 줄이기 화면),
-/// `/auth/...`는 카카오 로그인과 로그아웃, `/api/stats`는 통계, `/{경로 조각 하나}`는 Follow,
+/// `/auth/...`는 카카오 로그인과 로그아웃, `/account/withdraw`는 회원 탈퇴, `/api/stats`는 통계, `/{경로 조각 하나}`는 Follow,
 /// 그 밖의 주소는 404 페이지다.
 /// `dioxus::server::router`는 모든 GET을 SSR로 받는 fallback을 달기 때문에 쓰지 않고,
 /// 같은 부품(server function, 정적 자산)으로 직접 조립한다.
@@ -718,6 +728,10 @@ pub fn build_router(shortener: Shortener, kakao: std::sync::Arc<dyn kakao::Kakao
         .route("/auth/kakao/login", get(kakao_login))
         .route("/auth/kakao/callback", get(kakao_callback))
         .route("/auth/logout", post(logout))
+        .route(
+            "/account/withdraw",
+            get(withdraw_confirmation).post(withdraw),
+        )
         .route("/api/stats", get(stats))
         .route("/{link_number_text}", get(follow))
         .fallback(not_found)
@@ -831,6 +845,96 @@ async fn logout(Extension(shortener): ShortenerExtension, headers: HeaderMap) ->
         }
     }
     redirect_home(vec![set_cookie(&shortener, SESSION_COOKIE, "", "/", 0)])
+}
+
+/// 회원 탈퇴 확인 화면. 무엇이 지워지고 남는지 보여 주고 "탈퇴하기" 폼 버튼을 둔다.
+/// 로그인하지 않았으면 `/`로 보낸다.
+#[cfg(feature = "server")]
+async fn withdraw_confirmation(
+    Extension(shortener): ShortenerExtension,
+    headers: HeaderMap,
+) -> Response {
+    match signed_in_user(&shortener, &headers).await {
+        Ok(Some(user)) => Html(withdraw_page(&user.nickname)).into_response(),
+        Ok(None) => redirect_home(vec![]),
+        Err(e) => {
+            dioxus::logger::tracing::error!("세션 확인 실패: {e}");
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
+}
+
+/// 회원 탈퇴(Withdraw): User와 세션, My Links를 지우고, 그 User만 담던 Short Link도 지운 뒤
+/// 카카오 연결을 끊는다. 카카오 연결 끊기가 실패해도 탈퇴는 끝낸다(로그만 남긴다).
+/// 세션 쿠키를 지우고 `/`(로그인 화면)로 보낸다. 로그인하지 않았으면 아무것도 하지 않고 `/`로 보낸다.
+#[cfg(feature = "server")]
+async fn withdraw(
+    Extension(shortener): ShortenerExtension,
+    Extension(kakao): KakaoExtension,
+    headers: HeaderMap,
+) -> Response {
+    let user = match signed_in_user(&shortener, &headers).await {
+        Ok(Some(user)) => user,
+        Ok(None) => return redirect_home(vec![]),
+        Err(e) => {
+            dioxus::logger::tracing::error!("세션 확인 실패: {e}");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
+    if let Err(e) = shortener.withdraw(user.kakao_id).await {
+        dioxus::logger::tracing::error!("탈퇴 실패: {e}");
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    if let Err(e) = kakao.unlink(user.kakao_id).await {
+        dioxus::logger::tracing::error!("탈퇴는 했지만 카카오 연결을 끊지 못함: {e}");
+    }
+    redirect_home(vec![set_cookie(&shortener, SESSION_COOKIE, "", "/", 0)])
+}
+
+/// HTML 본문에 넣을 글자를 이스케이프한다.
+#[cfg(feature = "server")]
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+/// 회원 탈퇴 확인 페이지.
+#[cfg(feature = "server")]
+fn withdraw_page(nickname: &str) -> String {
+    let nickname = escape_html(nickname);
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>회원 탈퇴 - {SERVICE_NAME}</title>
+<style>{STYLE}</style>
+</head>
+<body>
+<main class="withdraw">
+<h1>회원 탈퇴</h1>
+<p><strong>{nickname}</strong>님, 탈퇴하면 아래 정보가 바로 지워지고 되돌릴 수 없어요.</p>
+<ul>
+<li>카카오 회원번호와 닉네임</li>
+<li>My Links와 붙인 Link Name</li>
+<li>로그인 상태(모든 기기에서 로그아웃돼요)</li>
+<li>나만 담고 있던 Short Link. 이 링크를 열면 "없는 링크예요"가 나와요</li>
+</ul>
+<p>다른 사람도 담은 Short Link는 그 사람을 위해 계속 동작해요. 이 서비스와 카카오 계정의 연결도 끊어요.
+지운 정보는 서버 백업에 최대 7일 남았다가 지워져요.</p>
+<form method="post" action="/account/withdraw">
+<button type="submit">탈퇴하기</button>
+</form>
+<p><a href="/">취소하고 돌아가기</a></p>
+</main>
+</body>
+</html>
+"#
+    )
 }
 
 /// 쿠키를 심으며 `/`로 302.
