@@ -39,3 +39,7 @@ _Avoid_: site name, title, label, alias
 **Remove** (내 링크에서 빼기):
 User가 자기 My Links에서 Short Link를 빼는 일. 그 Short Link를 담은 User가 더는 없으면 Short Link도 지워지고 Follow하면 404가 된다.
 _Avoid_: delete (Short Link 자체를 지우는 것처럼 들린다)
+
+**Withdraw** (회원 탈퇴):
+User가 서비스를 떠나며 자기 정보를 지우는 일. User, 로그인 상태, My Links와 Link Name이 사라지고, 그 User만 담고 있던 Short Link는 Remove처럼 지워진다. 다른 User도 담은 Short Link는 남는다. User가 카카오 쪽에서 이 서비스와의 연결을 끊어도 Withdraw와 같게 처리한다. 같은 카카오 계정으로 다시 로그인하면 새 User가 된다.
+_Avoid_: delete account, unregister
