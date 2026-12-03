@@ -23,6 +23,9 @@ pub trait Kakao: Send + Sync {
     /// 콜백으로 받은 인가 코드를 카카오 회원번호와 닉네임으로 바꾼다. 실패하면 이유 문구.
     fn profile<'a>(&'a self, code: &'a str) -> BoxFuture<'a, Result<KakaoProfile, String>>;
 
+    /// `key`가 이 앱의 어드민 키인지. 카카오가 보낸 연결 끊기 알림인지 확인할 때 쓴다.
+    fn is_admin_key(&self, key: &str) -> bool;
+
     /// 카카오 회원번호의 연결을 끊는다. 다음에 로그인하면 카카오가 동의를 다시 묻는다.
     /// 실패하면 이유 문구.
     fn unlink(&self, kakao_id: i64) -> BoxFuture<'_, Result<(), String>>;
@@ -146,7 +149,32 @@ impl Kakao for KakaoApi {
         Box::pin(self.fetch_profile(code))
     }
 
+    fn is_admin_key(&self, key: &str) -> bool {
+        // 어드민 키를 맞혀 보는 데 응답 시간을 쓰지 못하도록 길이가 같으면 끝까지 비교한다.
+        let (a, b) = (key.as_bytes(), self.admin_key.as_bytes());
+        a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    }
+
     fn unlink(&self, kakao_id: i64) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(self.unlink_member(kakao_id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kakao, KakaoApi};
+
+    #[test]
+    fn only_the_exact_admin_key_is_accepted() {
+        let kakao = KakaoApi::new(
+            "rest".into(),
+            "secret".into(),
+            "admin-key".into(),
+            "http://localhost:8080/auth/kakao/callback".into(),
+        );
+        assert!(kakao.is_admin_key("admin-key"));
+        for wrong in ["", "admin-kez", "admin-key ", "admin", "ADMIN-KEY"] {
+            assert!(!kakao.is_admin_key(wrong), "{wrong:?}");
+        }
     }
 }

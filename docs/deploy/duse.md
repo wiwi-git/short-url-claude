@@ -84,7 +84,8 @@ ssh duse 'set -e; k="sudo k3s kubectl -n short-url"; $k scale deployment/short-u
 4. **동의 항목**에서 닉네임(프로필 정보)을 켠다. 이메일, 프로필 사진은 받지 않는다.
 5. **앱 키**에서 REST API 키를 복사해 `KAKAO_REST_API_KEY`로 쓴다.
 6. REST API 키의 **클라이언트 시크릿** 코드를 만들고 활성화 상태를 **사용함**으로 둔 뒤 `KAKAO_CLIENT_SECRET`으로 쓴다. 이 값은 서버만 알아야 하므로 저장소나 채팅에 남기지 않는다.
-7. **앱 키**의 어드민 키를 복사해 `KAKAO_ADMIN_KEY`로 쓴다. 회원 탈퇴할 때 카카오 토큰 없이 그 User의 연결을 끊는 데 쓴다(`/v1/user/unlink`). 모든 권한이 있는 키라 다른 두 값보다 더 조심해서 다룬다.
+7. **어드민 키**(앱 관리 페이지의 [앱] > [어드민 키], 대표 키)를 복사해 `KAKAO_ADMIN_KEY`로 쓴다. 회원 탈퇴할 때 카카오 토큰 없이 그 User의 연결을 끊는 데 쓴다(`/v1/user/unlink`). 모든 권한이 있는 키라 다른 두 값보다 더 조심해서 다룬다.
+8. **연결 해제 웹훅**(연결 끊기 알림) URL에 `https://s.duse.dev/auth/kakao/unlink`를 등록한다. User가 카카오계정의 연결된 서비스 관리에서 연결을 끊거나 카카오계정을 탈퇴하면 카카오가 이 주소로 알리고, 서비스는 그 User를 탈퇴 처리한다. 카카오는 요청에 `Authorization: KakaoAK <대표 어드민 키>`를 붙이므로, 서버의 `KAKAO_ADMIN_KEY`가 대표 어드민 키여야 한다.
 
 ## 통계 API
 

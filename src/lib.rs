@@ -494,9 +494,9 @@ impl AsStatusCode for ShortenError {
 
 #[cfg(feature = "server")]
 use dioxus::server::axum::{
-    extract::{Path, Query},
+    extract::{Form, Path, Query},
     http::{
-        header::{COOKIE, LOCATION, SET_COOKIE},
+        header::{AUTHORIZATION, COOKIE, LOCATION, SET_COOKIE},
         HeaderMap,
     },
     response::{AppendHeaders, Html, IntoResponse, Response},
@@ -729,6 +729,10 @@ pub fn build_router(shortener: Shortener, kakao: std::sync::Arc<dyn kakao::Kakao
         .route("/auth/kakao/callback", get(kakao_callback))
         .route("/auth/logout", post(logout))
         .route(
+            "/auth/kakao/unlink",
+            get(unlink_notice_by_query).post(unlink_notice_by_form),
+        )
+        .route(
             "/account/withdraw",
             get(withdraw_confirmation).post(withdraw),
         )
@@ -935,6 +939,68 @@ fn withdraw_page(nickname: &str) -> String {
 </html>
 "#
     )
+}
+
+/// 연결 끊기 알림의 파라미터. `user_id`가 연결을 끊은 User의 카카오 회원번호다.
+/// `app_id`, `referrer_type`(연결을 끊은 경로)은 쓰지 않는다.
+#[cfg(feature = "server")]
+#[derive(Deserialize)]
+struct UnlinkNotice {
+    user_id: Option<String>,
+}
+
+/// 카카오 연결 끊기 알림(GET, 쿼리 파라미터).
+#[cfg(feature = "server")]
+async fn unlink_notice_by_query(
+    Extension(shortener): ShortenerExtension,
+    Extension(kakao): KakaoExtension,
+    headers: HeaderMap,
+    Query(notice): Query<UnlinkNotice>,
+) -> Response {
+    unlink_notice(&shortener, kakao.as_ref(), &headers, notice).await
+}
+
+/// 카카오 연결 끊기 알림(POST, 폼 본문).
+#[cfg(feature = "server")]
+async fn unlink_notice_by_form(
+    Extension(shortener): ShortenerExtension,
+    Extension(kakao): KakaoExtension,
+    headers: HeaderMap,
+    Form(notice): Form<UnlinkNotice>,
+) -> Response {
+    unlink_notice(&shortener, kakao.as_ref(), &headers, notice).await
+}
+
+/// User가 카카오 쪽(카카오계정의 연결된 서비스 관리, 카카오계정 탈퇴 등)에서 이 서비스와의 연결을 끊으면
+/// 카카오가 보내는 알림. `Authorization: KakaoAK <어드민 키>`가 맞을 때만 그 User를 Withdraw한다.
+/// 키가 틀리면 401. 키가 맞으면 카카오 안내대로 오류가 나도 200으로 답하고 로그를 남긴다.
+/// 우리가 탈퇴 버튼에서 연결을 끊을 때는 카카오가 이 알림을 보내지 않는다.
+#[cfg(feature = "server")]
+async fn unlink_notice(
+    shortener: &Shortener,
+    kakao: &dyn kakao::Kakao,
+    headers: &HeaderMap,
+    notice: UnlinkNotice,
+) -> Response {
+    let from_kakao = headers
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("KakaoAK "))
+        .is_some_and(|key| kakao.is_admin_key(key));
+    if !from_kakao {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match notice.user_id.as_deref().map(str::parse::<i64>) {
+        Some(Ok(kakao_id)) => {
+            if let Err(e) = shortener.withdraw(kakao_id).await {
+                dioxus::logger::tracing::error!(
+                    "카카오 연결 끊기 알림을 받았지만 회원번호 {kakao_id}를 지우지 못함: {e}"
+                );
+            }
+        }
+        _ => dioxus::logger::tracing::error!("카카오 연결 끊기 알림에 올바른 user_id가 없음"),
+    }
+    StatusCode::OK.into_response()
 }
 
 /// 쿠키를 심으며 `/`로 302.

@@ -121,6 +121,9 @@ impl FakeKakao {
 
 pub const FAKE_LOGIN_URL: &str = "https://kauth.test/authorize";
 
+/// 가짜 카카오의 어드민 키. 연결 끊기 알림의 `Authorization: KakaoAK ...`에 이 값이 와야 한다.
+pub const FAKE_ADMIN_KEY: &str = "test-admin-key";
+
 impl Kakao for FakeKakao {
     fn login_url(&self, state: &str) -> String {
         format!("{FAKE_LOGIN_URL}?state={state}")
@@ -134,6 +137,10 @@ impl Kakao for FakeKakao {
                 nickname: nickname.to_string(),
             })
         })
+    }
+
+    fn is_admin_key(&self, key: &str) -> bool {
+        key == FAKE_ADMIN_KEY
     }
 
     fn unlink(&self, kakao_id: i64) -> BoxFuture<'_, Result<(), String>> {
