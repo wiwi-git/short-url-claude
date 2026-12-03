@@ -1,6 +1,6 @@
 # Spec: 개인정보처리방침, 문의처, 회원 탈퇴
 
-Status: needs-info
+Status: resolved
 
 ## Problem Statement
 
