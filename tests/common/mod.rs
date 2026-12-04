@@ -4,8 +4,9 @@
 
 use dioxus::server::axum::{body::Body, http::Response, Router};
 use http_body_util::BodyExt;
-use short_url::kakao::{BoxFuture, Kakao, KakaoProfile};
-use short_url::shortener::{Shortener, User};
+use short_url::client::kakao::{BoxFuture, Kakao, KakaoProfile};
+use short_url::model::User;
+use short_url::service::Shortener;
 use sqlx::{Connection, SqliteConnection};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -5,10 +5,8 @@
 mod common;
 
 use common::{shortener, TestDb};
-use short_url::shortener::{
-    OpenError, Rejection, RenameError, ShortLink, ShortLinkPage, ShortenError, Shortener, Stats,
-    User, MAX_LINK_NAME_CHARS,
-};
+use short_url::model::{Rejection, ShortLink, ShortLinkPage, Stats, User, MAX_LINK_NAME_CHARS};
+use short_url::service::{OpenError, RenameError, ShortenError, Shortener};
 use sqlx::Connection;
 
 #[tokio::test]

@@ -140,7 +140,7 @@ async fn rename_server_function_changes_my_link_name_and_rejects_too_long_names(
 
     let too_long = format!(
         r#"{{"link_number":1,"link_name":"{}"}}"#,
-        "가".repeat(short_url::shortener::MAX_LINK_NAME_CHARS + 1)
+        "가".repeat(short_url::model::MAX_LINK_NAME_CHARS + 1)
     );
     let res = app
         .clone()

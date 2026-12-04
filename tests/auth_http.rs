@@ -208,7 +208,7 @@ async fn logout_ends_the_session_and_home_shows_the_login_screen_again() {
 #[tokio::test]
 async fn session_cookie_is_secure_when_the_service_address_is_https() {
     let db = common::TestDb::new().await;
-    let shortener = short_url::shortener::Shortener::open("https://sho.rt", &db.url)
+    let shortener = short_url::service::Shortener::open("https://sho.rt", &db.url)
         .await
         .unwrap();
     let app = common::router_with(shortener);

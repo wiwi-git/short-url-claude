@@ -7,7 +7,21 @@ Rust 안정판 툴체인과 Dioxus 0.7 fullstack 프로젝트다.
 - 배포: `scripts/deploy.sh` (duse 서버의 K3s, 매니페스트는 `deploy/k8s/`, 설명은 `docs/deploy/duse.md`)
 - 테스트: `cargo test` (카카오는 가짜를 꽂으므로 키가 필요 없다. 테스트 빌드에서는 dev-dependency로 `server` 기능이 켜진다. 테스트마다 임시 폴더에 새 SQLite 파일을 만들고 끝나면 지운다. 따로 띄울 DB가 없다)
 
-`dx`의 마이너 버전은 `Cargo.toml`의 `dioxus` 크레이트 버전(0.7.x)과 맞춘다. 커스텀 axum 라우트는 `src/lib.rs`의 `build_router`에 덧붙인다.
+`dx`의 마이너 버전은 `Cargo.toml`의 `dioxus` 크레이트 버전(0.7.x)과 맞춘다. 
+
+## 코드 구조
+
+계층형이다. 요청은 위에서 아래로만 흐르고, 아래 계층은 위 계층을 모른다.
+
+- `src/view/`: 화면. `components.rs`(첫 화면 Dioxus 컴포넌트), `pages.rs`(서버가 만드는 고정 HTML), `style.css`
+- `src/controller/`: HTTP 입구. `api.rs`(server function `/api/*`), `auth.rs`(로그인·탈퇴), `public.rs`(Follow·통계·고정 페이지), `session.rs`(쿠키 도우미). 규칙을 두지 않고 service를 부른다
+- `src/service/`: 업무 규칙. `shortener.rs`(Shortener), `rules.rs`(URL 검사·정리, 기본 Link Name 같은 순수 함수)
+- `src/repository/`: SQL만. 테이블마다 하나(`link.rs`, `user.rs`, `session.rs`), 스키마와 연결은 `mod.rs`
+- `src/model.rs`: 화면과 서버가 함께 쓰는 타입과 상수. 브라우저(wasm)에서도 컴파일되므로 서버 전용 크레이트를 쓰지 않는다
+- `src/client/kakao.rs`: 카카오 API. 트레이트 뒤에 있어 테스트가 가짜를 꽂는다
+- `src/app.rs`: 환경 변수로 부품을 만들고 `build_router`에서 경로마다 controller 핸들러를 등록한다
+
+새 경로는 controller에 핸들러를 두고 `src/app.rs`의 `build_router`에 등록만 한다. 서버 전용 모듈은 `mod` 선언에 `#[cfg(feature = "server")]`를 붙인다.
 
 ## 배포 서버
 
